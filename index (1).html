@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de gas IoT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --c: #00e5ff; --c2: #7c4dff; --txt: #e6f7ff; --suave: #7fa6b8; }
+  body.normal    { --c: #00ffa6; }
+  body.precaucion{ --c: #ffc400; }
+  body.peligro   { --c: #ff2d55; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 18px; color: var(--txt);
+    font-family: "Orbitron", "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 20% 0%, rgba(124,77,255,.28), transparent 45%),
+      radial-gradient(circle at 90% 100%, rgba(0,229,255,.18), transparent 45%),
+      #060a14;
+    background-attachment: fixed;
+    transition: --c .4s;
+  }
+  body::before {            /* cuadrícula futurista */
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(0,229,255,.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,.06) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(circle at 50% 30%, #000, transparent 75%);
+  }
+  .wrap { position: relative; max-width: 460px; margin: 0 auto; }
+  header { text-align: center; margin: 6px 0 18px; }
+  h1 { margin: 0; font-size: 1.25rem; letter-spacing: .25em; font-weight: 900;
+       background: linear-gradient(90deg, #00e5ff, #7c4dff);
+       -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--suave); font-size: .62rem; letter-spacing: .2em; margin-top: 6px; }
+
+  .panel {
+    position: relative; margin-bottom: 16px; padding: 18px; border-radius: 18px;
+    background: rgba(12, 22, 40, .65); backdrop-filter: blur(10px);
+    border: 1px solid rgba(0,229,255,.25);
+    box-shadow: 0 0 24px rgba(0,229,255,.08), inset 0 0 30px rgba(0,229,255,.04);
+  }
+  .panel::before, .panel::after {   /* esquinas decorativas */
+    content: ""; position: absolute; width: 18px; height: 18px; border: 2px solid var(--c);
+    transition: border-color .4s;
+  }
+  .panel::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; border-top-left-radius: 18px; }
+  .panel::after  { bottom: -1px; right: -1px; border-left: 0; border-top: 0; border-bottom-right-radius: 18px; }
+  .titulo { font-size: .65rem; letter-spacing: .3em; color: var(--suave); margin-bottom: 8px; }
+
+  .medidor { position: relative; width: 240px; margin: 0 auto; }
+  .medidor svg { width: 100%; display: block; overflow: visible; }
+  .pista { fill: none; stroke: rgba(127,166,184,.18); stroke-width: 14; stroke-linecap: round; }
+  .nivel { fill: none; stroke: var(--c); stroke-width: 14; stroke-linecap: round;
+           filter: drop-shadow(0 0 8px var(--c)); transition: stroke-dasharray .8s ease, stroke .4s; }
+  .lectura { position: absolute; left: 0; right: 0; top: 62px; text-align: center; }
+  .num { font-size: 2.6rem; font-weight: 900; color: var(--c); text-shadow: 0 0 16px var(--c); transition: color .4s; }
+  .etq { font-size: .58rem; letter-spacing: .25em; color: var(--suave); margin-top: 2px; }
+
+  .estado { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 4px;
+            font-weight: 700; letter-spacing: .25em; font-size: .95rem; color: var(--c); text-shadow: 0 0 12px var(--c); }
+  .punto { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c);
+           animation: pulso 1.4s infinite; }
+  body.peligro .punto { animation-duration: .5s; }
+  @keyframes pulso { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.7); opacity: .4; } }
+
+  .datos { display: flex; justify-content: space-between; margin-top: 14px; font-size: .62rem; color: var(--suave); letter-spacing: .12em; }
+  .datos b { color: var(--txt); font-weight: 500; }
+
+  .botones { display: flex; gap: 12px; }
+  button {
+    flex: 1; padding: 16px 8px; border-radius: 12px; font-family: inherit; font-weight: 700;
+    letter-spacing: .2em; font-size: .8rem; background: transparent; cursor: pointer; transition: .2s;
+  }
+  #btnOn  { color: #00ffa6; border: 1px solid #00ffa6; box-shadow: 0 0 14px rgba(0,255,166,.35), inset 0 0 14px rgba(0,255,166,.12); }
+  #btnOff { color: #ff2d55; border: 1px solid #ff2d55; box-shadow: 0 0 14px rgba(255,45,85,.35), inset 0 0 14px rgba(255,45,85,.12); }
+  button:active { transform: scale(.96); filter: brightness(1.4); }
+
+  .msg { margin-top: 12px; font-size: .62rem; letter-spacing: .08em; color: var(--suave); min-height: 1.2em; word-break: break-word; }
+  .error { color: #ff2d55; }
+  .pie { text-align: center; font-size: .58rem; letter-spacing: .2em; color: var(--suave); margin-top: 4px; }
+</style>
+</head>
+<body class="normal">
+<div class="wrap">
+  <header>
+    <h1>GAS MONITOR</h1>
+    <div class="sub">SENSOR MQ-2 · ESP32 · IOT</div>
+  </header>
+
+  <section class="panel">
+    <div class="titulo">// LECTURA DEL SENSOR</div>
+    <div class="medidor">
+      <svg viewBox="0 0 220 125">
+        <path class="pista" d="M 20 110 A 90 90 0 0 1 200 110" pathLength="100"/>
+        <path class="nivel" id="arco" d="M 20 110 A 90 90 0 0 1 200 110" pathLength="100" stroke-dasharray="0 100"/>
+      </svg>
+      <div class="lectura">
+        <div class="num" id="pct">--</div>
+        <div class="etq">NIVEL DE GAS %</div>
+      </div>
+    </div>
+    <div class="estado"><span class="punto"></span><span id="estado">SIN DATOS</span></div>
+    <div class="datos">
+      <span>Rs/R0×100: <b id="valor">--</b></span>
+      <span>ACT: <b id="ultima">--</b></span>
+    </div>
+    <div class="msg" id="msgLectura"></div>
+  </section>
+
+  <section class="panel">
+    <div class="titulo">// CONTROL DEL ACTUADOR</div>
+    <div class="botones">
+      <button id="btnOn">ENCENDER</button>
+      <button id="btnOff">APAGAR</button>
+    </div>
+    <div class="msg" id="msgEscritura">Listo.</div>
+  </section>
+
+  <div class="pie">VISOR WEB · ACTIVIDAD APP INVENTOR</div>
+</div>
+
+<script>
+// ===================== CONFIGURACIÓN =====================
+const CONFIG = {
+  // URL completa para LEER el valor actual del sensor
+  URL_LEER: "https://cygnus.uniajc.edu.co/appis/PON_AQUI_EL_ENDPOINT_DE_LECTURA?id=208&c=TU_CLAVE",
+
+  // URL base para ESCRIBIR (la misma que usa tu ESP32)
+  URL_ESCRIBIR: "https://cygnus.uniajc.edu.co/appis/edispositivo.php",
+  ID_ACTUADOR: 209,
+  CLAVE_ACTUADOR: "TU_CLAVE",
+
+  INTERVALO_MS: 3000,
+  AIRE_LIMPIO: 983,          // valor (Rs/R0 × 100) en aire limpio
+  UMBRAL_PRECAUCION: 500,    // menor valor = más gas
+  UMBRAL_PELIGRO: 250
+};
+// =========================================================
+
+const $ = (id) => document.getElementById(id);
+
+function extraerNumero(texto) {
+  try {
+    const buscar = (o) => {
+      if (typeof o === "number") return o;
+      if (typeof o === "string" && !isNaN(parseFloat(o))) return parseFloat(o);
+      if (o && typeof o === "object") {
+        for (const k of Object.keys(o)) { const r = buscar(o[k]); if (r !== null) return r; }
+      }
+      return null;
+    };
+    const r = buscar(JSON.parse(texto));
+    if (r !== null) return r;
+  } catch (e) { /* no era JSON */ }
+  const m = texto.match(/-?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+}
+
+function mostrar(valor) {
+  const nivel = Math.max(0, Math.min(100, Math.round((1 - valor / CONFIG.AIRE_LIMPIO) * 100)));
+  let clase = "normal", texto = "NORMAL";
+  if (valor <= CONFIG.UMBRAL_PELIGRO) { clase = "peligro"; texto = "PELIGRO"; }
+  else if (valor <= CONFIG.UMBRAL_PRECAUCION) { clase = "precaucion"; texto = "PRECAUCIÓN"; }
+  document.body.className = clase;
+  $("estado").textContent = texto;
+  $("pct").textContent = nivel;
+  $("valor").textContent = Math.round(valor);
+  $("arco").setAttribute("stroke-dasharray", nivel + " 100");
+}
+
+async function leerSensor() {
+  try {
+    const r = await fetch(CONFIG.URL_LEER, { cache: "no-store" });
+    const texto = await r.text();
+    const valor = extraerNumero(texto);
+    if (valor === null) throw new Error("Respuesta sin número: " + texto.slice(0, 80));
+    mostrar(valor);
+    $("msgLectura").textContent = "";
+    $("msgLectura").classList.remove("error");
+    $("ultima").textContent = new Date().toLocaleTimeString();
+  } catch (e) {
+    $("msgLectura").textContent = "No se pudo leer: " + e.message;
+    $("msgLectura").classList.add("error");
+  }
+}
+
+async function escribirActuador(v) {
+  const url = CONFIG.URL_ESCRIBIR + "?id=" + CONFIG.ID_ACTUADOR +
+              "&c=" + encodeURIComponent(CONFIG.CLAVE_ACTUADOR) + "&v=" + v;
+  $("msgEscritura").classList.remove("error");
+  $("msgEscritura").textContent = "Enviando...";
+  try {
+    await fetch(url, { mode: "no-cors", cache: "no-store" });
+    $("msgEscritura").textContent = "Orden enviada: " + (v === 1 ? "ENCENDER" : "APAGAR") +
+                                    " · " + new Date().toLocaleTimeString();
+  } catch (e) {
+    $("msgEscritura").textContent = "No se pudo enviar: " + e.message;
+    $("msgEscritura").classList.add("error");
+  }
+}
+
+$("btnOn").addEventListener("click", () => escribirActuador(1));
+$("btnOff").addEventListener("click", () => escribirActuador(0));
+
+leerSensor();
+setInterval(leerSensor, CONFIG.INTERVALO_MS);
+</script>
+</body>
+</html>
