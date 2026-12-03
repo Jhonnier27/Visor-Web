@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de gas IoT</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --texto: #1b1f24; --suave: #5b6672;
+    --verde: #1f9d55; --amarillo: #e6a700; --rojo: #d6393a; --borde: #dde2e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171a; --card: #1e2227; --texto: #eef1f4; --suave: #9aa5b1; --borde: #2c333a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--texto);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .contenedor { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 1.25rem; margin: 4px 0 2px; }
+  .sub { color: var(--suave); font-size: .85rem; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--borde); border-radius: 14px;
+          padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: .95rem; margin: 0 0 12px; color: var(--suave); font-weight: 600; }
+  .valor { font-size: 3rem; font-weight: 700; line-height: 1; }
+  .unidad { color: var(--suave); font-size: .85rem; margin-top: 4px; }
+  .semaforo { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+  .luz { width: 22px; height: 22px; border-radius: 50%; background: var(--borde); }
+  .luz.on.verde { background: var(--verde); }
+  .luz.on.amarillo { background: var(--amarillo); }
+  .luz.on.rojo { background: var(--rojo); }
+  .estado { margin-left: 6px; font-weight: 600; }
+  .botones { display: flex; gap: 10px; }
+  button { flex: 1; padding: 14px; border: 0; border-radius: 10px; font-size: 1rem;
+           font-weight: 600; color: #fff; cursor: pointer; }
+  #btnOn { background: var(--verde); }
+  #btnOff { background: var(--rojo); }
+  button:active { opacity: .8; }
+  .msg { font-size: .85rem; color: var(--suave); margin-top: 10px; min-height: 1.2em; word-break: break-word; }
+  .error { color: var(--rojo); }
+  .log { font-size: .8rem; color: var(--suave); }
+</style>
+</head>
+<body>
+<div class="contenedor">
+  <h1>Monitor de gas IoT</h1>
+  <div class="sub">Sensor MQ-2 con ESP32 · lectura y control desde la web</div>
+
+  <!-- LECTURA: sensor -->
+  <div class="card">
+    <h2>Sensor de gas (lectura)</h2>
+    <div class="valor" id="valor">--</div>
+    <div class="unidad">Rs/R0 × 100 · aire limpio ≈ 983, baja cuando hay gas</div>
+    <div class="semaforo">
+      <div class="luz verde" id="luzVerde"></div>
+      <div class="luz amarillo" id="luzAmar"></div>
+      <div class="luz rojo" id="luzRojo"></div>
+      <div class="estado" id="estado">Esperando datos...</div>
+    </div>
+    <div class="msg" id="msgLectura"></div>
+  </div>
+
+  <!-- ESCRITURA: actuador -->
+  <div class="card">
+    <h2>Actuador (escritura)</h2>
+    <div class="botones">
+      <button id="btnOn">ENCENDER</button>
+      <button id="btnOff">APAGAR</button>
+    </div>
+    <div class="msg" id="msgEscritura"></div>
+  </div>
+
+  <div class="log" id="ultima">Última actualización: --</div>
+</div>
+
+<script>
+// ===================== CONFIGURACIÓN =====================
+// Ajusta estos datos a tu plataforma y dispositivos.
+const CONFIG = {
+  // URL completa para LEER el valor actual del sensor (la que usa tu plataforma).
+  URL_LEER: "https://cygnus.uniajc.edu.co/appis/PON_AQUI_EL_ENDPOINT_DE_LECTURA?id=208&c=TU_CLAVE",
+
+  // URL base para ESCRIBIR (la misma que usa tu ESP32)
+  URL_ESCRIBIR: "https://cygnus.uniajc.edu.co/appis/edispositivo.php",
+  ID_ACTUADOR: 209,          // id del dispositivo actuador en la plataforma
+  CLAVE_ACTUADOR: "TU_CLAVE",
+
+  INTERVALO_MS: 3000,        // cada cuánto se actualiza la lectura
+
+  // Umbrales sobre (Rs/R0 × 100). Menor valor = más gas.
+  UMBRAL_PRECAUCION: 500,
+  UMBRAL_PELIGRO: 250
+};
+// =========================================================
+
+const $ = (id) => document.getElementById(id);
+
+function extraerNumero(texto) {
+  // Acepta JSON ({"valor": 983}) o texto plano ("983")
+  try {
+    const j = JSON.parse(texto);
+    const buscar = (o) => {
+      if (typeof o === "number") return o;
+      if (typeof o === "string" && !isNaN(parseFloat(o))) return parseFloat(o);
+      if (o && typeof o === "object") {
+        for (const k of Object.keys(o)) {
+          const r = buscar(o[k]);
+          if (r !== null) return r;
+        }
+      }
+      return null;
+    };
+    const r = buscar(j);
+    if (r !== null) return r;
+  } catch (e) { /* no era JSON */ }
+  const m = texto.match(/-?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+}
+
+function pintarSemaforo(valor) {
+  $("luzVerde").classList.remove("on");
+  $("luzAmar").classList.remove("on");
+  $("luzRojo").classList.remove("on");
+  if (valor <= CONFIG.UMBRAL_PELIGRO) {
+    $("luzRojo").classList.add("on");
+    $("estado").textContent = "PELIGRO";
+  } else if (valor <= CONFIG.UMBRAL_PRECAUCION) {
+    $("luzAmar").classList.add("on");
+    $("estado").textContent = "PRECAUCIÓN";
+  } else {
+    $("luzVerde").classList.add("on");
+    $("estado").textContent = "NORMAL";
+  }
+}
+
+async function leerSensor() {
+  try {
+    const r = await fetch(CONFIG.URL_LEER, { cache: "no-store" });
+    const texto = await r.text();
+    const valor = extraerNumero(texto);
+    if (valor === null) throw new Error("Respuesta sin número: " + texto.slice(0, 80));
+    $("valor").textContent = Math.round(valor);
+    pintarSemaforo(valor);
+    $("msgLectura").textContent = "";
+    $("msgLectura").classList.remove("error");
+    $("ultima").textContent = "Última actualización: " + new Date().toLocaleTimeString();
+  } catch (e) {
+    $("msgLectura").textContent = "No se pudo leer: " + e.message;
+    $("msgLectura").classList.add("error");
+  }
+}
+
+async function escribirActuador(v) {
+  const url = CONFIG.URL_ESCRIBIR + "?id=" + CONFIG.ID_ACTUADOR +
+              "&c=" + encodeURIComponent(CONFIG.CLAVE_ACTUADOR) + "&v=" + v;
+  $("msgEscritura").classList.remove("error");
+  $("msgEscritura").textContent = "Enviando...";
+  try {
+    // no-cors: la orden se envía aunque el servidor no permita leer la respuesta
+    await fetch(url, { mode: "no-cors", cache: "no-store" });
+    $("msgEscritura").textContent = "Orden enviada: " + (v === 1 ? "ENCENDER" : "APAGAR") +
+                                    " (" + new Date().toLocaleTimeString() + ")";
+  } catch (e) {
+    $("msgEscritura").textContent = "No se pudo enviar: " + e.message;
+    $("msgEscritura").classList.add("error");
+  }
+}
+
+$("btnOn").addEventListener("click", () => escribirActuador(1));
+$("btnOff").addEventListener("click", () => escribirActuador(0));
+
+leerSensor();
+setInterval(leerSensor, CONFIG.INTERVALO_MS);
+</script>
+</body>
+</html>
